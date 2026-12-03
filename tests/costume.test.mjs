@@ -41,3 +41,23 @@ test('serendipity estimate: uniform rolls, first stat of a new slot free', () =>
   assert.equal(cel.stones, 27 - 1);                // 27 stats unlocked at Celestial, 1 held, filler slot: every try costs
   assert.equal(total, 11 + 26);
 });
+
+import { restartAdvice } from '../site/assets/js/lib/costume.js';
+
+test('start over instead of rerolling while nothing is kept, when a fresh item is cheaper than a stone', () => {
+  const steps = buildOrder('costume', ['Backstab Melee Damage', 'Defense Penetration'], gradeIndex('Celestial'));
+  rollEstimate('costume', steps);
+  const stoneUnit = (s) => ({ Clear: 50, Vivid: 200, Lucid: 400, Radiant: 900 })[s];
+  // Grand: 12 stats, 1 wanted → 11 expected misses; fresh costume 300c + 4 Clear (200c) = 500c < 684c stone
+  const adv = restartAdvice('costume', steps, { serendipity: 684, newItem: 300, stoneUnit });
+  const gi = steps.findIndex((s) => s.grade === 'Grand');
+  assert.equal(adv[gi].misses, 11);
+  assert.equal(adv[gi].restartEach, 500);
+  assert.equal(adv[gi].restart, true);
+  assert.equal(adv[gi].saving, 11 * 184);
+  // the Celestial step keeps Backstab: starting over would lose it, no advice
+  assert.equal(adv[steps.findIndex((s) => s.grade === 'Celestial')], undefined);
+  // dearer costume or no price: reroll
+  assert.equal(restartAdvice('costume', steps, { serendipity: 684, newItem: 600, stoneUnit })[gi].restart, false);
+  assert.equal(restartAdvice('costume', steps, { serendipity: 684, newItem: null, stoneUnit })[gi].restartEach, null);
+});

@@ -18,6 +18,7 @@ export const DEFAULTS = Object.freeze({
     from: 0,                 // current grade index (0 = Basic)
     to: 9,                   // target grade index (9 = Legendary)
     stats: { costume: [], undergarment: [] }, // wanted stats (max 5 each)
+    newPrice: { costume: null, undergarment: null }, // gold for a fresh item at Basic (to compare starting over with rerolling)
   },
   crafting: {
     choice: {},              // itemId → 'buy' | 'craft' (missing = cheapest)
@@ -74,6 +75,12 @@ function sanitize(raw) {
     const c = raw.costume;
     if (c.kind === 'costume' || c.kind === 'undergarment') s.costume.kind = c.kind;
     for (const k of ['from', 'to']) if (Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 10) s.costume[k] = c[k];
+    if (c.newPrice && typeof c.newPrice === 'object') {
+      for (const k of ['costume', 'undergarment']) {
+        const v = c.newPrice[k];
+        if (v === null || (Number.isFinite(v) && v >= 0 && v < 1e7)) s.costume.newPrice[k] = v;
+      }
+    }
     for (const k of ['costume', 'undergarment']) {
       const list = c.stats?.[k];
       if (Array.isArray(list)) s.costume.stats[k] = list.filter((n) => typeof n === 'string' && n.length <= 60).slice(0, 5);

@@ -126,3 +126,37 @@ export function synthiumNeeded(from, to) {
   }
   return { steps, totals };
 }
+
+/**
+ * Reroll or start over? While an item holds no wanted stat yet, a miss on the newly opened slot can be fixed
+ * with one Serendipity Stone, or by taking a fresh item synthesized up to that grade, whose new slot rolls once
+ * for free. Both succeed with the same odds, so per miss the cheaper of the two wins. Once a wanted stat is kept,
+ * starting over would lose it: rerolling stays the way.
+ * Needs rollEstimate() to have run on `steps`.
+ * @param o.serendipity  copper per Serendipity Stone (null: unknown)
+ * @param o.newItem      copper for a fresh item at Basic (null: not entered)
+ * @param o.stoneUnit    (stone name) => copper per synthium stone (null: unknown)
+ * @returns per step index: {misses, restartEach, rerollEach, restart: boolean, saving} for steps where it applies
+ */
+export function restartAdvice(kind, steps, o) {
+  const list = STATS[kind];
+  const out = {};
+  let prevSlots = 0;
+  steps.forEach((st, i) => {
+    const opened = st.slots > prevSlots;
+    prevSlots = st.slots;
+    if (!opened || st.keep.length || !st.roll.length) return;
+    const pool = list.filter((s) => s.unlockIndex <= st.gradeIndex).length;
+    const misses = Math.max(0, pool / st.roll.length - 1); // expected misses before the free roll hits a wanted stat
+    let synth = 0, known = true;
+    for (const [stone, qty] of Object.entries(synthiumNeeded(0, st.gradeIndex).totals)) {
+      const u = o.stoneUnit(stone);
+      if (u == null) known = false; else synth += u * qty;
+    }
+    const restartEach = o.newItem != null && known ? o.newItem + synth : null;
+    const rerollEach = o.serendipity ?? null;
+    const restart = restartEach != null && rerollEach != null && restartEach < rerollEach;
+    out[i] = { misses, restartEach, rerollEach, synth: known ? synth : null, restart, saving: restart ? misses * (rerollEach - restartEach) : 0 };
+  });
+  return out;
+}
