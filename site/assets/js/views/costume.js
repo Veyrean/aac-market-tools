@@ -9,7 +9,7 @@ import * as setup from '../lib/setup.js';
 import { makeCraftCalc } from '../lib/craft.js';
 import {
   GRADES, SLOTS, STATS, KINDS, MAX_STATS, STONES, STONE_ITEM, SERENDIPITY_ID, stoneName, statValue, buildOrder, lockedAt, synthiumNeeded, rollEstimate,
-  restartAdvice, BOUND_STONE_ITEM, ACTIVITY_TOKEN_ID,
+  restartAdvice, BOUND_STONE_ITEM, ACTIVITY_TOKEN_ID, withoutHigherBoundTokenRecipes,
 } from '../lib/costume.js';
 
 export async function render(root) {
@@ -20,7 +20,8 @@ export async function render(root) {
   function calc() {
     const c = settings().crafting, b = settings().costume.bound;
     return makeCraftCalc({
-      recipes: crafts.recipes,
+      // tokens are weekly: only Bound Clear is bought with them, the higher bound stones are crafted up from it
+      recipes: b.use ? withoutHigherBoundTokenRecipes(crafts.recipes) : crafts.recipes,
       // Activity Tokens can't be sold: priced at the player's own value, and only when bound stones are used
       buyPrice: (id) => (id === ACTIVITY_TOKEN_ID ? (b.use ? toCopper(b.tokenGold || 0) : null) : priceInfo(id).copper),
       laborFactor: (v) => (v ? setup.laborFactor(v) : 1),
@@ -102,7 +103,7 @@ export async function render(root) {
     const syn = synthiumNeeded(s.from, s.to);
     const c = calc();
     // each stone type: the cheaper of the normal stone (bought or crafted) and, when used, the bound stone
-    // (Activity Tokens, or upgraded from the bound stone below with 5 Charcoal Stabilizer)
+    // (Bound Clear bought with Activity Tokens, each higher one upgraded from the one below with 5 Charcoal Stabilizer)
     const useBound = st().bound.use;
     const stone = Object.fromEntries(STONES.map((name) => {
       const normal = { ...c.best(STONE_ITEM[name]), id: STONE_ITEM[name], bound: false };
@@ -198,7 +199,7 @@ export async function render(root) {
                 h('td', null, b.unit == null ? '—' : money(b.unit * qty)));
             })))),
           tokens ? h('p', { class: 'small' }, `Activity Tokens needed: `, h('b', null, fmt(tokens, 0)), st().bound.tokenGold ? ` (counted at ${money(toCopper(st().bound.tokenGold))} each)` : ' (counted as free)') : null,
-          h('p', { class: 'small muted' }, 'Each stone is priced at the cheaper of the Auction House and crafting it from the stone below (Vivid = Clear + 10g + 20 Charcoal Stabilizer; Lucid adds 1 Misagon\'s Crystal, Radiant 2). With bound stones on, a bound stone is used when cheaper: bought with Activity Tokens (Clear 5, Vivid 10, Lucid 20) or upgraded from the bound stone below with only 5 Charcoal Stabilizer. Bound stones can\'t be traded. "craft" opens the full material list.'))));
+          h('p', { class: 'small muted' }, 'Each stone is priced at the cheaper of the Auction House and crafting it from the stone below (Vivid = Clear + 10g + 20 Charcoal Stabilizer; Lucid adds 1 Misagon\'s Crystal, Radiant 2). With bound stones on, a bound stone is used when cheaper: Bound Clear is bought with 5 Activity Tokens and each higher one is upgraded from the bound stone below with only 5 Charcoal Stabilizer. Tokens only come weekly from weekend missions, so the higher bound stones are never bought with tokens. Bound stones can\'t be traded. "craft" opens the full material list.'))));
   }
 
   mount(root,

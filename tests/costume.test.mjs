@@ -80,7 +80,7 @@ test('build order matches the costume spreadsheet example; wanted stats of the s
 });
 
 import { makeCraftCalc } from '../site/assets/js/lib/craft.js';
-import { BOUND_STONE_ITEM, ACTIVITY_TOKEN_ID } from '../site/assets/js/lib/costume.js';
+import { BOUND_STONE_ITEM, ACTIVITY_TOKEN_ID, withoutHigherBoundTokenRecipes } from '../site/assets/js/lib/costume.js';
 
 test('bound stones: Activity Tokens or the 5-charcoal bound upgrade, whichever is cheaper', () => {
   const recipes = [
@@ -95,4 +95,20 @@ test('bound stones: Activity Tokens or the 5-charcoal bound upgrade, whichever i
   assert.equal(mk(20000).best(BOUND_STONE_ITEM.Vivid).unit, 200000);
   // a token worth 5g: 50g vs 25g + 10g + 8.5g = 43.5g → upgrade
   assert.equal(mk(50000).best(BOUND_STONE_ITEM.Vivid).unit, 435000);
+});
+
+test('bound stones: only Bound Clear is bought with tokens, the higher ones are crafted up from it', () => {
+  const tok = (id, product, qty) => ({ id, product, name: 'Bound', title: 'Bound', category: 'Material', amount: 1, labor: 0, materials: [{ id: ACTIVITY_TOKEN_ID, name: 'Activity Token', qty }] });
+  const up = (id, product, from) => ({ id, product, name: 'Bound', title: 'Bound', category: 'Material', amount: 1, labor: 25, materials: [{ id: from, name: 'Bound', qty: 1 }, { id: 500, name: 'Coin', qty: 100000 }, { id: 32103, name: 'Charcoal Stabilizer', qty: 5 }] });
+  const all = [
+    tok(1, BOUND_STONE_ITEM.Clear, 5), up(2, BOUND_STONE_ITEM.Vivid, BOUND_STONE_ITEM.Clear), tok(3, BOUND_STONE_ITEM.Vivid, 10),
+    up(4, BOUND_STONE_ITEM.Lucid, BOUND_STONE_ITEM.Vivid), tok(5, BOUND_STONE_ITEM.Lucid, 20),
+  ];
+  const recipes = withoutHigherBoundTokenRecipes(all);
+  assert.deepEqual(recipes.map((r) => r.id), [1, 2, 4]);
+  // even with tokens counted as free, Lucid comes from 5 tokens crafted up twice: 2 × (10g + 5 × 1.7g)
+  const c = makeCraftCalc({ recipes, buyPrice: (id) => (id === ACTIVITY_TOKEN_ID ? 0 : id === 32103 ? 17000 : null), laborFactor: () => 1, laborCopper: 0 });
+  assert.equal(c.best(BOUND_STONE_ITEM.Lucid).unit, 370000);
+  const tokens = c.shoppingList(c.tree(BOUND_STONE_ITEM.Lucid, 1, 0, new Set(), true)).find((x) => x.id === ACTIVITY_TOKEN_ID)?.qty;
+  assert.equal(tokens, 5);
 });

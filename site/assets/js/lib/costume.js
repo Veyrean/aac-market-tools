@@ -28,10 +28,17 @@ export const SYNTHIUM_STEPS = [
 export const STONES = ['Clear', 'Vivid', 'Lucid', 'Radiant'];
 export const STONE_ITEM = { Clear: 8000929, Vivid: 8000930, Lucid: 8000931, Radiant: 8000932 };
 export const stoneName = (s) => `${s} Synthium Stone`;
-/** Bound stones: bought with Activity Tokens (Clear 5, Vivid 10, Lucid 20) or upgraded from the bound stone below with
- *  5 Charcoal Stabilizer instead of 20 (same gold fee and Misagon's Crystals). They can't be traded. */
+/** Bound stones: the game sells them for Activity Tokens (Clear 5, Vivid 10, Lucid 20); each is also upgraded from the
+ *  bound stone below with 5 Charcoal Stabilizer instead of 20 (same gold fee and Misagon's Crystals). They can't be traded. */
 export const BOUND_STONE_ITEM = { Clear: 8000997, Vivid: 8000998, Lucid: 8001099, Radiant: 8001100 };
 export const ACTIVITY_TOKEN_ID = 8001120;
+
+/** Activity Tokens only come weekly from weekend missions, so they are always best spent on the lowest bound stone
+ *  (Bound Clear, 5 tokens) and crafted up from there. Drops the token recipes of the higher bound stones. */
+export function withoutHigherBoundTokenRecipes(recipes) {
+  const higher = new Set(STONES.slice(1).map((s) => BOUND_STONE_ITEM[s]));
+  return recipes.filter((r) => !(higher.has(r.product) && r.materials.some((m) => m.id === ACTIVITY_TOKEN_ID)));
+}
 
 // [stat, unlock grade, amount at Mythic 100% (fractions are percentages)]
 // Values: "AA - Costume Spreadsheet"; unlock grades match Raffin's guide.
