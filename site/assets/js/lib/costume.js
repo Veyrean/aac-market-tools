@@ -1,13 +1,15 @@
 // Costume and undergarment synthesis: which stats unlock at which grade, how many stat slots each
 // grade has, the build order (keep / roll for) and the synthium stones needed. No DOM access.
 // Stat tables and build-order logic: "Costume and Undergarments Guide" by Raffin.
-// Synthium per step: provided by the site owner from the game.
+// Synthium per step: provided by the site owner from the game; confirmed by both costume spreadsheets (100 experience
+// per stone, 400 more per grade).
 
-export const GRADES = ['Basic', 'Grand', 'Rare', 'Arcane', 'Heroic', 'Unique', 'Celestial', 'Divine', 'Epic', 'Legendary', 'Mythic'];
+// 'Mythic 100%' is Mythic with its experience bar full: the stats reach their highest value.
+export const GRADES = ['Basic', 'Grand', 'Rare', 'Arcane', 'Heroic', 'Unique', 'Celestial', 'Divine', 'Epic', 'Legendary', 'Mythic', 'Mythic 100%'];
 export const gradeIndex = (name) => GRADES.indexOf(name);
 
 /** Stat slots at each grade (Basic has none). */
-export const SLOTS = [0, 1, 1, 2, 3, 4, 4, 4, 4, 5, 5];
+export const SLOTS = [0, 1, 1, 2, 3, 4, 4, 4, 4, 5, 5, 5];
 
 /** Synthium stones to go from grade i to grade i + 1. */
 export const SYNTHIUM_STEPS = [
@@ -21,48 +23,60 @@ export const SYNTHIUM_STEPS = [
   { qty: 32, stone: 'Lucid' },  // Divine → Epic
   { qty: 36, stone: 'Radiant' }, // Epic → Legendary
   { qty: 40, stone: 'Radiant' }, // Legendary → Mythic
+  { qty: 44, stone: 'Radiant' }, // Mythic → Mythic 100%
 ];
 export const STONES = ['Clear', 'Vivid', 'Lucid', 'Radiant'];
 export const STONE_ITEM = { Clear: 8000929, Vivid: 8000930, Lucid: 8000931, Radiant: 8000932 };
 export const stoneName = (s) => `${s} Synthium Stone`;
+/** Bound stones: bought with Activity Tokens (Clear 5, Vivid 10, Lucid 20) or upgraded from the bound stone below with
+ *  5 Charcoal Stabilizer instead of 20 (same gold fee and Misagon's Crystals). They can't be traded. */
+export const BOUND_STONE_ITEM = { Clear: 8000997, Vivid: 8000998, Lucid: 8001099, Radiant: 8001100 };
+export const ACTIVITY_TOKEN_ID = 8001120;
 
-// [stat, unlock grade, amount at Eternal 100% (fractions are percentages)]
+// [stat, unlock grade, amount at Mythic 100% (fractions are percentages)]
+// Values: "AA - Costume Spreadsheet"; unlock grades match Raffin's guide.
 const COSTUME = [
-  ['Physical Defense', 'Grand', 1210], ['Magic Defense', 'Grand', 1210], ['Max Health', 'Grand', 1550],
-  ['Move Speed', 'Grand', 0.05], ['Stealth Detection', 'Grand', 0.28], ['PvE Magic Skills', 'Grand', 0.074],
-  ['PvE Melee Skills', 'Grand', 0.074], ['PvE Ranged Skills', 'Grand', 0.074], ['Backstab Melee Damage', 'Grand', 0.082],
-  ['Backstab Magic Damage', 'Grand', 0.082], ['Backstab Ranged Damage', 'Grand', 0.082], ['Received Damage', 'Grand', 0.038],
-  ['Melee Attack', 'Arcane', 47.5], ['Ranged Attack', 'Arcane', 47.5], ['Magic Attack', 'Arcane', 47.5],
-  ['Healing Power', 'Arcane', 47.5], ['PvE Damage Reduction', 'Arcane', 0.051], ['Received Healing', 'Arcane', 0.11],
-  ['Cast Time', 'Arcane', 0.046], ['Evasion', 'Unique', 0.035], ['Parry Rate', 'Unique', 0.035],
-  ['Shield Block Rate', 'Unique', 0.028], ['Resilience', 'Unique', 910], ['Toughness', 'Unique', 295], ['Focus', 'Unique', 960],
-  ['Defense Penetration', 'Celestial', 755], ['Magic Defense Penetration', 'Celestial', 755],
-  ['Received Magic Damage', 'Divine', 0.031], ['Received Melee Damage', 'Divine', 0.031], ['Received Ranged Damage', 'Divine', 0.031],
-  ['Magic Critical Damage', 'Divine', 0.118], ['Melee Critical Damage', 'Divine', 0.118], ['Ranged Critical Damage', 'Divine', 0.118],
-  ['Critical Heal Bonus', 'Divine', 0.118], ['Melee Skill Damage', 'Epic', 0.036], ['Magic Skill Damage', 'Epic', 0.036],
-  ['Ranged Skill Damage', 'Epic', 0.036], ['Healing', 'Epic', 0.036], ['Melee Critical Rate', 'Legendary', 0.054],
-  ['Magic Critical Rate', 'Legendary', 0.054], ['Ranged Critical Rate', 'Legendary', 0.054], ['Critical Heal Rate', 'Legendary', 0.054],
+  ['Physical Defense', 'Grand', 1100], ['Magic Defense', 'Grand', 1100], ['Max Health', 'Grand', 1425],
+  ['Move Speed', 'Grand', 0.045], ['Stealth Detection', 'Grand', 0.25], ['PvE Magic Skills', 'Grand', 0.063],
+  ['PvE Melee Skills', 'Grand', 0.063], ['PvE Ranged Skills', 'Grand', 0.063],
+  ['Backstab Melee Damage', 'Grand', 0.075], ['Backstab Magic Damage', 'Grand', 0.075],
+  ['Backstab Ranged Damage', 'Grand', 0.075], ['Received Damage', 'Grand', 0.032], ['Melee Attack', 'Arcane', 43],
+  ['Ranged Attack', 'Arcane', 43], ['Magic Attack', 'Arcane', 43], ['Healing Power', 'Arcane', 43],
+  ['PvE Damage Reduction', 'Arcane', 0.045], ['Received Healing', 'Arcane', 0.1], ['Cast Time', 'Arcane', 0.042],
+  ['Evasion', 'Unique', 0.031], ['Parry Rate', 'Unique', 0.031], ['Shield Block Rate', 'Unique', 0.025],
+  ['Resilience', 'Unique', 835], ['Toughness', 'Unique', 270], ['Focus', 'Unique', 885],
+  ['Defense Penetration', 'Celestial', 675], ['Magic Defense Penetration', 'Celestial', 675],
+  ['Received Magic Damage', 'Divine', 0.028], ['Received Melee Damage', 'Divine', 0.028],
+  ['Received Ranged Damage', 'Divine', 0.028], ['Magic Critical Damage', 'Divine', 0.105],
+  ['Melee Critical Damage', 'Divine', 0.105], ['Ranged Critical Damage', 'Divine', 0.105],
+  ['Critical Heal Bonus', 'Divine', 0.105], ['Melee Skill Damage', 'Epic', 0.032],
+  ['Magic Skill Damage', 'Epic', 0.032], ['Ranged Skill Damage', 'Epic', 0.032], ['Healing', 'Epic', 0.032],
+  ['Melee Critical Rate', 'Legendary', 0.046], ['Magic Critical Rate', 'Legendary', 0.046],
+  ['Ranged Critical Rate', 'Legendary', 0.046], ['Critical Heal Rate', 'Legendary', 0.046],
 ];
 const UNDERGARMENT = [
-  ['Physical Defense', 'Grand', 723], ['Magic Defense', 'Grand', 723], ['Max Health', 'Grand', 930],
-  ['Melee Attack', 'Grand', 21.8], ['Ranged Attack', 'Grand', 21.8], ['Magic Attack', 'Grand', 21.8], ['Healing Power', 'Grand', 21.8],
-  ['Backstab Melee Damage', 'Grand', 0.079], ['Backstab Magic Damage', 'Grand', 0.079], ['Backstab Ranged Damage', 'Grand', 0.079],
-  ['Resilience', 'Arcane', 824], ['Toughness', 'Arcane', 373], ['Focus', 'Arcane', 660],
-  ['Defense Penetration', 'Arcane', 522], ['Magic Defense Penetration', 'Arcane', 522],
-  ['Received Magic Damage', 'Unique', 0.067], ['Received Melee Damage', 'Unique', 0.067], ['Received Ranged Damage', 'Unique', 0.067],
-  ['Shield Defense Penetration Rate', 'Unique', 0.12], ['Melee Skill Damage', 'Divine', 0.038], ['Magic Skill Damage', 'Divine', 0.038],
-  ['Ranged Skill Damage', 'Divine', 0.038], ['Healing', 'Divine', 0.038], ['Melee Critical Rate', 'Legendary', 0.048],
-  ['Magic Critical Rate', 'Legendary', 0.048], ['Ranged Critical Rate', 'Legendary', 0.048], ['Critical Heal Rate', 'Legendary', 0.048],
+  ['Physical Defense', 'Grand', 659], ['Magic Defense', 'Grand', 659], ['Max Health', 'Grand', 855],
+  ['Melee Attack', 'Grand', 20], ['Ranged Attack', 'Grand', 20], ['Magic Attack', 'Grand', 20],
+  ['Healing Power', 'Grand', 20], ['Backstab Melee Damage', 'Grand', 0.068],
+  ['Backstab Magic Damage', 'Grand', 0.068], ['Backstab Ranged Damage', 'Grand', 0.068],
+  ['Resilience', 'Arcane', 727], ['Toughness', 'Arcane', 328], ['Focus', 'Arcane', 585],
+  ['Defense Penetration', 'Arcane', 461], ['Magic Defense Penetration', 'Arcane', 461],
+  ['Received Magic Damage', 'Unique', 0.06], ['Received Melee Damage', 'Unique', 0.06],
+  ['Received Ranged Damage', 'Unique', 0.06], ['Shield Defense Penetration Rate', 'Unique', 0.1],
+  ['Melee Skill Damage', 'Divine', 0.032], ['Magic Skill Damage', 'Divine', 0.032],
+  ['Ranged Skill Damage', 'Divine', 0.032], ['Healing', 'Divine', 0.032], ['Melee Critical Rate', 'Legendary', 0.04],
+  ['Magic Critical Rate', 'Legendary', 0.04], ['Ranged Critical Rate', 'Legendary', 0.04],
+  ['Critical Heal Rate', 'Legendary', 0.04],
 ];
-const toStats = (rows) => rows.map(([name, unlock, eternal]) => ({ name, unlock, unlockIndex: gradeIndex(unlock), eternal, pct: eternal < 1 }));
+const toStats = (rows) => rows.map(([name, unlock, max]) => ({ name, unlock, unlockIndex: gradeIndex(unlock), max, pct: max < 1 }));
 export const STATS = { costume: toStats(COSTUME), undergarment: toStats(UNDERGARMENT) };
 export const KINDS = { costume: 'Costume', undergarment: 'Undergarment' };
 /** Rerolling one stat costs one Serendipity Stone. */
 export const SERENDIPITY_ID = 8001000;
 export const MAX_STATS = 5;
 
-/** '8.2%' for fractions, '1,210' for flat values (the guide's value at Eternal 100%: reference only). */
-export const statValue = (s) => (s.pct ? `${+(s.eternal * 100).toFixed(1)}%` : s.eternal.toLocaleString('en-US'));
+/** '7.5%' for fractions, '1,100' for flat values: the stat at Mythic 100% (a fully upgraded item). */
+export const statValue = (s) => (s.pct ? `${+(s.max * 100).toFixed(1)}%` : s.max.toLocaleString('en-US'));
 
 /**
  * Build order: at each grade where something changes, which wanted stats to keep, which to roll for,
@@ -80,9 +94,12 @@ export function buildOrder(kind, wanted, target = GRADES.length - 1) {
     const slots = SLOTS[g];
     const want = chosen.filter((s) => s.unlockIndex <= g).slice(0, slots).map((s) => s.name);
     const keep = want.filter((n) => have.includes(n)), roll = want.filter((n) => !have.includes(n));
+    // other wanted stats already unlocked but not given a slot yet: rolling one of those is just as good,
+    // the build then rolls for the other one later (e.g. two wanted Grand stats and one slot at Grand)
+    const alt = roll.length ? chosen.filter((s) => s.unlockIndex <= g && !want.includes(s.name)).map((s) => s.name) : [];
     const free = slots - want.length;
     const prev = steps[steps.length - 1];
-    if (roll.length || !prev || prev.slots !== slots) steps.push({ grade: GRADES[g], gradeIndex: g, slots, keep, roll, free });
+    if (roll.length || !prev || prev.slots !== slots) steps.push({ grade: GRADES[g], gradeIndex: g, slots, keep, roll, alt, free });
     have = want;
   }
   return steps;
@@ -91,8 +108,9 @@ export function buildOrder(kind, wanted, target = GRADES.length - 1) {
 /**
  * Expected Serendipity Stones for the rolls of a build order (an estimate).
  * Assumes each roll gives a random stat, all equally likely, from the stats unlocked at that grade
- * that the item does not already have; several wanted stats of a step are interchangeable; the first
- * stat of a newly opened slot is free. Adds `stones` to every step and returns the total.
+ * that the item does not already have; every wanted stat already unlocked and not on the item is a hit
+ * (the step's own and its alternatives); the first stat of a newly opened slot is free.
+ * Adds `stones` to every step and returns the total.
  */
 export function rollEstimate(kind, steps) {
   const list = STATS[kind];
@@ -100,8 +118,9 @@ export function rollEstimate(kind, steps) {
   for (const st of steps) {
     const pool = list.filter((s) => s.unlockIndex <= st.gradeIndex).length;
     let held = st.keep.length, freeTries = Math.max(0, st.slots - prevSlots), stones = 0;
+    const extra = (st.alt || []).length;
     for (let left = st.roll.length; left > 0; left--) {
-      const tries = (pool - held) / left; // expected tries until one of the `left` wanted stats comes up
+      const tries = (pool - held) / (left + extra); // expected tries until one of the acceptable wanted stats comes up
       stones += freeTries > 0 ? Math.max(0, tries - 1) : tries;
       if (freeTries > 0) freeTries--;
       held++;
@@ -147,7 +166,7 @@ export function restartAdvice(kind, steps, o) {
     prevSlots = st.slots;
     if (!opened || st.keep.length || !st.roll.length) return;
     const pool = list.filter((s) => s.unlockIndex <= st.gradeIndex).length;
-    const misses = Math.max(0, pool / st.roll.length - 1); // expected misses before the free roll hits a wanted stat
+    const misses = Math.max(0, pool / (st.roll.length + (st.alt || []).length) - 1); // expected misses before the free roll hits a wanted stat
     let synth = 0, known = true;
     for (const [stone, qty] of Object.entries(synthiumNeeded(0, st.gradeIndex).totals)) {
       const u = o.stoneUnit(stone);

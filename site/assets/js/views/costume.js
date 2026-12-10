@@ -9,7 +9,7 @@ import * as setup from '../lib/setup.js';
 import { makeCraftCalc } from '../lib/craft.js';
 import {
   GRADES, SLOTS, STATS, KINDS, MAX_STATS, STONES, STONE_ITEM, SERENDIPITY_ID, stoneName, statValue, buildOrder, lockedAt, synthiumNeeded, rollEstimate,
-  restartAdvice,
+  restartAdvice, BOUND_STONE_ITEM, ACTIVITY_TOKEN_ID,
 } from '../lib/costume.js';
 
 export async function render(root) {
@@ -18,10 +18,11 @@ export async function render(root) {
   const box = h('div'), controls = h('div', { class: 'card' });
 
   function calc() {
-    const c = settings().crafting;
+    const c = settings().crafting, b = settings().costume.bound;
     return makeCraftCalc({
       recipes: crafts.recipes,
-      buyPrice: (id) => priceInfo(id).copper,
+      // Activity Tokens can't be sold: priced at the player's own value, and only when bound stones are used
+      buyPrice: (id) => (id === ACTIVITY_TOKEN_ID ? (b.use ? toCopper(b.tokenGold || 0) : null) : priceInfo(id).copper),
       laborFactor: (v) => (v ? setup.laborFactor(v) : 1),
       laborCopper: (setup.active().laborSilver || 0) * 100,
       vocationOf: (r) => c.vocation[String(r.id)] ?? null,
@@ -46,6 +47,18 @@ export async function render(root) {
     return el;
   }
 
+  /** Use bound stones (Activity Tokens, cheaper bound upgrades) and what one token is worth to the player. */
+  function boundControls() {
+    const b = st().bound;
+    const box = h('input', { type: 'checkbox', checked: b.use });
+    box.addEventListener('change', () => set((c) => { c.bound.use = box.checked; }));
+    const val = h('input', { type: 'number', min: 0, step: 0.01, value: b.tokenGold, inputmode: 'decimal', style: { width: '90px', display: 'inline-block', margin: '0 4px' }, 'aria-label': 'Value of one Activity Token in gold',
+      title: 'Activity Tokens cannot be sold: 0 counts them as free; enter what one is worth to you if you would spend them on something else.' });
+    val.addEventListener('input', () => { const x = Number(val.value); if (Number.isFinite(x) && x >= 0 && x < 1e5) { update((s) => { s.costume.bound.tokenGold = x; }); draw(); } });
+    return h('div', null, h('label', { class: 'check small' }, box, 'Use them (Activity Tokens, 5 Charcoal per upgrade)'),
+      h('div', { class: 'small muted', style: { marginTop: '4px', display: 'flex', alignItems: 'center', flexWrap: 'wrap' } }, 'Activity Token worth', val, 'g each'));
+  }
+
   function drawControls() {
     const s = st(), kind = s.kind, list = STATS[kind], wanted = s.stats[kind];
     const gradeOpts = GRADES.map((g, i) => [i, `${g}${SLOTS[i] ? ` · ${SLOTS[i]} stat${SLOTS[i] > 1 ? 's' : ''}` : ''}`]);
@@ -67,16 +80,17 @@ export async function render(root) {
     mount(controls,
       h('div', { class: 'form' },
         field('Item', select(Object.entries(KINDS), kind, (v) => set((c) => { c.kind = v; }), { 'aria-label': 'Costume or undergarment' })),
-        field('Current grade', select(gradeOpts, s.from, (v) => set((c) => { c.from = Number(v); if (c.to <= c.from) c.to = Math.min(10, c.from + 1); }), { 'aria-label': 'Current grade' })),
+        field('Current grade', select(gradeOpts, s.from, (v) => set((c) => { c.from = Number(v); if (c.to <= c.from) c.to = Math.min(GRADES.length - 1, c.from + 1); }), { 'aria-label': 'Current grade' })),
         field('Target grade', select(gradeOpts.slice(1), s.to, (v) => set((c) => { c.to = Number(v); if (c.from >= c.to) c.from = c.to - 1; }), { 'aria-label': 'Target grade' })),
-        field(`Price of a new ${KINDS[kind].toLowerCase()} (gold)`, newPriceInput(kind))),
+        field(`Price of a new ${KINDS[kind].toLowerCase()} (gold)`, newPriceInput(kind)),
+        field('Bound synthium stones', boundControls())),
       h('h3', { style: { marginTop: '12px' } }, `Wanted stats (up to ${MAX_STATS})`),
-      h('p', { class: 'small muted' }, 'Stats that unlock at the same grade can be rolled interchangeably, so don\'t reroll one wanted stat for another of the same grade. Costumes and undergarments go up to Mythic in this version.'),
+      h('p', { class: 'small muted' }, 'Stats that unlock at the same grade can be rolled interchangeably, so don\'t reroll one wanted stat for another of the same grade. Costumes and undergarments go up to Mythic in this version; Mythic 100% is Mythic with a full experience bar (44 more Radiant stones).'),
       h('div', { class: 'stat-picks' }, Array.from({ length: MAX_STATS }, (_, i) => statSelect(i))),
       h('details', { class: 'small', style: { marginTop: '10px' } }, h('summary', null, `Stat reference (${KINDS[kind].toLowerCase()})`),
-        h('p', { class: 'muted' }, 'Values from the guide at Eternal 100%, a grade this version of the game does not have: useful to compare stats, not the value you will get at Mythic.'),
+        h('p', { class: 'muted' }, 'Values at Mythic 100% (the highest this version of the game has), from the "AA - Costume Spreadsheet".'),
         h('div', { class: 'tablewrap' }, h('table', null,
-          h('thead', null, h('tr', null, h('th', { class: 'l' }, 'Stat'), h('th', { class: 'l' }, 'Unlocks at'), h('th', null, 'Guide value'))),
+          h('thead', null, h('tr', null, h('th', { class: 'l' }, 'Stat'), h('th', { class: 'l' }, 'Unlocks at'), h('th', null, 'At Mythic 100%'))),
           h('tbody', null, list.map((x) => h('tr', null, h('td', { class: 'l' }, x.name), h('td', { class: 'l' }, x.unlock), h('td', null, statValue(x)))))))));
   }
 
@@ -87,7 +101,18 @@ export async function render(root) {
     const locked = lockedAt(kind, wanted, s.to);
     const syn = synthiumNeeded(s.from, s.to);
     const c = calc();
-    const stone = Object.fromEntries(STONES.map((name) => [name, c.best(STONE_ITEM[name])]));
+    // each stone type: the cheaper of the normal stone (bought or crafted) and, when used, the bound stone
+    // (Activity Tokens, or upgraded from the bound stone below with 5 Charcoal Stabilizer)
+    const useBound = st().bound.use;
+    const stone = Object.fromEntries(STONES.map((name) => {
+      const normal = { ...c.best(STONE_ITEM[name]), id: STONE_ITEM[name], bound: false };
+      if (!useBound) return [name, normal];
+      const b = { ...c.best(BOUND_STONE_ITEM[name]), id: BOUND_STONE_ITEM[name], bound: true };
+      const pick = b.unit != null && (normal.unit == null || b.unit <= normal.unit) ? b : normal;
+      if (pick.bound) pick.tokens = c.shoppingList(c.tree(pick.id, 1, 0, new Set(), true)).find((x) => x.id === ACTIVITY_TOKEN_ID)?.qty || 0;
+      return [name, pick];
+    }));
+    const tokens = Object.entries(syn.totals).reduce((a, [name, qty]) => a + (stone[name].tokens || 0) * qty, 0);
     let total = 0, labor = 0, missing = [];
     for (const [name, qty] of Object.entries(syn.totals)) {
       const b = stone[name];
@@ -122,7 +147,7 @@ export async function render(root) {
     mount(box,
       h('div', { class: 'kpis' },
         kpi('Synthium stones', fmt(Object.values(syn.totals).reduce((a, b) => a + b, 0), 0), `${GRADES[s.from]} → ${GRADES[s.to]}`, 'blue'),
-        kpi('Stone cost', missing.length ? `${money(total)} + ?` : money(total), laborValue ? `incl. ${money(laborValue)} labor value` : 'each stone bought or crafted, whichever is cheaper', 'bad'),
+        kpi('Stone cost', missing.length ? `${money(total)} + ?` : money(total), laborValue ? `incl. ${money(laborValue)} labor value` : useBound ? `cheapest of bought, crafted and bound${tokens ? ` · ${fmt(tokens, 0)} Activity Tokens` : ''}` : 'each stone bought or crafted, whichever is cheaper', 'bad'),
         kpi('Rerolls (estimate)', wanted.length ? `≈ ${fmt(rerollsLeft, 0)}` : '—', wanted.length
           ? `Serendipity Stones${restartStones ? ` + ≈ ${fmt(restartStones, 0)} fresh ${KINDS[kind].toLowerCase()}s` : ''}${rerollCost != null ? ` · ${money(rerollCost)}` : ''}` : 'pick wanted stats', 'blue'),
         kpi('Total (estimate)', money(total + (rerollCost || 0)), `stones${rerollCost ? ' + rerolls' : ''}${labor ? ` · ${fmt(labor, 0)} crafting labor` : ''}`, 'bad')),
@@ -137,13 +162,14 @@ export async function render(root) {
               h('td', { class: 'l' }, h('b', null, o.grade)),
               h('td', null, String(o.slots)),
               h('td', { class: 'l' }, o.keep.length ? o.keep.join(', ') : h('span', { class: 'dim' }, '—')),
-              h('td', { class: 'l good' }, o.roll.length ? o.roll.join(', ') : h('span', { class: 'dim' }, '—')),
+              h('td', { class: 'l good' }, o.roll.length ? o.roll.join(', ') : h('span', { class: 'dim' }, '—'),
+                o.alt?.length ? h('div', { class: 'small muted', title: 'Just as good: the build then rolls for the other one later' }, `or ${o.alt.join(', ')}`) : null),
               h('td', null, o.free ? `${o.free} × any, keep upgrading` : '—'),
               h('td', null, adviceCell(o, adv[order.indexOf(o)])))))))
             : h('p', { class: 'muted small' }, 'Pick the stats you want above to see when to keep and when to roll.'),
           h('p', { class: 'small muted' }, 'A wanted stat gets a slot as soon as it has unlocked and a slot is free, earliest-unlocking first. Slots: 1 at Grand and Rare, 2 at Arcane, 3 at Heroic, 4 from Unique to Epic, 5 from Legendary. Rerolling a stat costs one Serendipity Stone ',
             seren.unit != null ? `(${money(seren.unit)}, ${seren.decision === 'craft' ? 'crafted' : 'market'})` : '(no price)',
-            '. The estimate assumes each roll gives a random stat, all equally likely, from the stats unlocked at that grade that the item does not have yet, and that the first stat of a newly opened slot is free; real luck varies a lot. ',
+            '. The estimate assumes each roll gives a random stat, all equally likely, from the stats unlocked at that grade that the item does not have yet; that any wanted stat already unlocked is a hit ("or …": the build then rolls for the other one later); and that the first stat of a newly opened slot is free. Real luck varies a lot. ',
             'While nothing is kept yet, a miss can also be fixed by starting over: a new item synthesized to that grade rolls its new slot for free. "Start over" shows where that is cheaper than a Serendipity Stone (enter the price of a new item above). Once a wanted stat is kept, starting over would lose it.')),
         h('div', { class: 'card inner' },
           h('h3', null, 'Synthium stones'),
@@ -160,20 +186,24 @@ export async function render(root) {
           h('div', { class: 'tablewrap' }, h('table', null,
             h('thead', null, h('tr', null, h('th', { class: 'l' }, 'Stone'), h('th', null, 'Qty'), h('th', null, 'Each'), h('th', { class: 'l' }, 'Get by'), h('th', null, 'Total'))),
             h('tbody', null, Object.entries(syn.totals).map(([name, qty]) => {
-              const b = stone[name], id = STONE_ITEM[name];
+              const b = stone[name], id = b.id;
+              const how = b.bound
+                ? h('a', { href: `#/crafting/item/${id}`, title: 'Open its recipe tree' }, b.tokens ? `${fmt(b.tokens, 0)} tokens each` : 'bound upgrade')
+                : b.decision === 'craft' ? h('a', { href: `#/crafting/item/${id}`, title: 'Open its craft-or-buy tree' }, 'craft') : b.decision === 'buy' ? 'buy' : '—';
               return h('tr', null,
-                h('td', { class: 'l' }, itemIcon(id), h('a', { href: `#/item/${id}` }, stoneName(name))),
+                h('td', { class: 'l' }, itemIcon(id), b.bound ? `Bound ${stoneName(name)}` : h('a', { href: `#/item/${id}` }, stoneName(name))),
                 h('td', null, fmt(qty, 0)),
                 h('td', { class: b.unit == null ? 'warn' : '' }, b.unit == null ? 'no price' : money(b.unit)),
-                h('td', { class: 'l' }, b.decision === 'craft' ? h('a', { href: `#/crafting/item/${id}`, title: 'Open its craft-or-buy tree' }, 'craft') : b.decision === 'buy' ? 'buy' : '—'),
+                h('td', { class: 'l' }, how),
                 h('td', null, b.unit == null ? '—' : money(b.unit * qty)));
             })))),
-          h('p', { class: 'small muted' }, 'Each stone is priced at the cheaper of the Auction House and crafting it from the stone below (e.g. Vivid = Clear + 10g + 20 Charcoal Stabilizer). "craft" opens its tree with the full material list.'))));
+          tokens ? h('p', { class: 'small' }, `Activity Tokens needed: `, h('b', null, fmt(tokens, 0)), st().bound.tokenGold ? ` (counted at ${money(toCopper(st().bound.tokenGold))} each)` : ' (counted as free)') : null,
+          h('p', { class: 'small muted' }, 'Each stone is priced at the cheaper of the Auction House and crafting it from the stone below (Vivid = Clear + 10g + 20 Charcoal Stabilizer; Lucid adds 1 Misagon\'s Crystal, Radiant 2). With bound stones on, a bound stone is used when cheaper: bought with Activity Tokens (Clear 5, Vivid 10, Lucid 20) or upgraded from the bound stone below with only 5 Charcoal Stabilizer. Bound stones can\'t be traded. "craft" opens the full material list.'))));
   }
 
   mount(root,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Costume & undergarment builder'),
-      h('p', { class: 'sub' }, 'Choose the stats you want and the grade to reach: get the order in which to keep and roll for them, and the synthium stones it takes. Stat tables and build order: "Costume and Undergarments Guide" by Raffin.'))),
+      h('p', { class: 'sub' }, 'Choose the stats you want and the grade to reach: get the order in which to keep and roll for them, and the synthium stones it takes. Stat tables and build order: "Costume and Undergarments Guide" by Raffin; values at Mythic 100% and the synthium table checked against the "AA - Costume Spreadsheet" and "Costume calculations".'))),
     controls,
     h('div', { class: 'card', style: { marginTop: '12px' } }, box));
   drawControls();

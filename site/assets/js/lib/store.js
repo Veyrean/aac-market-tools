@@ -19,6 +19,7 @@ export const DEFAULTS = Object.freeze({
     to: 9,                   // target grade index (9 = Legendary)
     stats: { costume: [], undergarment: [] }, // wanted stats (max 5 each)
     newPrice: { costume: null, undergarment: null }, // gold for a fresh item at Basic (to compare starting over with rerolling)
+    bound: { use: false, tokenGold: 0 }, // bound synthium stones: Activity Tokens and the cheaper bound upgrade recipes
   },
   crafting: {
     choice: {},              // itemId → 'buy' | 'craft' (missing = cheapest)
@@ -74,7 +75,11 @@ function sanitize(raw) {
   if (raw.costume && typeof raw.costume === 'object') {
     const c = raw.costume;
     if (c.kind === 'costume' || c.kind === 'undergarment') s.costume.kind = c.kind;
-    for (const k of ['from', 'to']) if (Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 10) s.costume[k] = c[k];
+    for (const k of ['from', 'to']) if (Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 11) s.costume[k] = c[k];
+    if (c.bound && typeof c.bound === 'object') {
+      if (typeof c.bound.use === 'boolean') s.costume.bound.use = c.bound.use;
+      if (Number.isFinite(c.bound.tokenGold) && c.bound.tokenGold >= 0 && c.bound.tokenGold < 1e5) s.costume.bound.tokenGold = c.bound.tokenGold;
+    }
     if (c.newPrice && typeof c.newPrice === 'object') {
       for (const k of ['costume', 'undergarment']) {
         const v = c.newPrice[k];
