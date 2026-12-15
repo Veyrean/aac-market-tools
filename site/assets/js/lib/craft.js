@@ -157,12 +157,16 @@ export function makeCraftCalc(o) {
    * The tree for `qty` units of an item, following the chosen decisions.
    * forceCraft: show the item itself as crafted even when buying it is cheaper (its materials keep their choice).
    * thin: the AH sells too little of it for the parent recipe, so it is crafted, or has no price (node.thin).
+   * An item that can be neither bought nor crafted at a known price is still broken down into its recipe.
    * Node: {id, name, qty, decision, unit, total, buyPrice, craftUnit, recipe, vocation, runs, ownLabor, thin, children[]}
    */
   function tree(id, qty = 1, depth = 0, stack = new Set(), forceCraft = false, thin = false) {
     let b = best(id);
     const tooThin = thin && b.decision === 'buy';
-    if ((forceCraft || tooThin) && b.decision !== 'craft' && b.craft?.recipe) {
+    // no price either way (e.g. a Bound Vivid Synthium Stone, made from unpriced Activity Tokens): still break
+    // it down, so the materials that do have a price are counted and the one without is named
+    const unpriced = b.decision == null && o.choiceOf?.(id) !== 'buy';
+    if ((forceCraft || tooThin || unpriced) && b.decision !== 'craft' && b.craft?.recipe) {
       b = { ...b, decision: 'craft', unit: b.craft.unit, recipe: b.craft.recipe, labor: b.craft.labor };
     } else if (tooThin) {
       b = { ...b, decision: null, unit: null, labor: 0, missing: [thinLabel(b.name)] };
