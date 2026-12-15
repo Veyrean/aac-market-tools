@@ -253,6 +253,7 @@ export async function render(root, params) {
       const laborCost = labor * laborCopper;
       const sold = lines.length - unsold.length;
       const profit = !sold || soldMissing ? null : revenue - soldMats - soldLabor * laborCopper;
+      const noPrice = [...shop.values()].filter((x) => x.id !== COIN_ID && x.total == null).map((x) => (x.thin ? `${x.name} (rarely sold)` : x.name));
       const setQty = (id, v) => update((st) => { const cur = st.crafting.plan.find((x) => x.id === id); if (cur && v > 0) cur.qty = v; });
       mount(box,
         h('div', { class: 'kpis' },
@@ -263,6 +264,7 @@ export async function render(root, params) {
             !sold ? 'nothing in the plan has a sale price' : profit == null ? 'some prices are missing'
               : `${unsold.length ? 'items with a sale price · ' : ''}${soldLabor ? `${fmt((revenue - soldMats) / 100 / soldLabor, 1)} s/l` : ''}${soldLabor * laborCopper ? ' · after labor value' : ''}`,
             profit != null && profit >= 0 ? 'good' : 'bad')),
+        noPrice.length ? notice('warn', `No price for: ${noPrice.join(', ')}. Give them a price under `, h('a', { href: '#/settings' }, 'Settings → Your prices'), ' (0 if you have them already) or choose another recipe on the Craft or buy tab.') : null,
         h('div', { class: 'card inner', style: { marginTop: '12px' } }, h('h3', null, 'Items'),
           h('div', { class: 'tablewrap' }, h('table', { class: 'crafting-plan' },
             h('thead', null, h('tr', null, h('th', { class: 'l' }, 'Item'), h('th', null, 'Qty'), h('th', null, 'Materials'), h('th', null, 'Labor'), h('th', null, 'Sells for'), h('th', null, 'Profit'), h('th', null, ''))),

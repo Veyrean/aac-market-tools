@@ -134,3 +134,31 @@ test('a cheap material that hardly sells is not bought (50 motes per craft, 1 so
   assert.equal(mk({ choiceOf: (id) => (id === 61 ? 'buy' : 'auto') }).best(60).craft.unit, 95); // chosen Buy: allowed
   assert.equal(c.enough(60, 10), true);                       // 10 dust per shard, 6,000 sold a day
 });
+
+test('an item with no price either way is still broken down to the material that lacks one', () => {
+  // Bound stones: Clear = 5 tokens; Vivid = Clear + 10g + 5 charcoal, or 10 tokens; Lucid = Vivid + 10g + 5 charcoal
+  const r = [
+    { id: 1, product: 71, name: 'Bound Clear', category: 'Material', amount: 1, chance: 100, labor: 0, materials: [{ id: 70, name: 'Activity Token', qty: 5 }] },
+    { id: 2, product: 72, name: 'Bound Vivid', category: 'Material', amount: 1, chance: 100, labor: 25, materials: [{ id: 71, name: 'Bound Clear', qty: 1 }, { id: 500, name: 'Coin', qty: 100000 }, { id: 80, name: 'Charcoal', qty: 5 }] },
+    { id: 3, product: 72, name: 'Bound Vivid', category: 'Material', amount: 1, chance: 100, labor: 0, materials: [{ id: 70, name: 'Activity Token', qty: 10 }] },
+    { id: 4, product: 73, name: 'Bound Lucid', category: 'Material', amount: 1, chance: 100, labor: 25, materials: [{ id: 72, name: 'Bound Vivid', qty: 1 }, { id: 500, name: 'Coin', qty: 100000 }, { id: 80, name: 'Charcoal', qty: 5 }] },
+  ];
+  const mk = (choice = {}) => makeCraftCalc({ recipes: r, buyPrice: (id) => ({ 80: 16000 })[id] ?? null, laborFactor: () => 1, laborCopper: 0, choiceOf: (id) => choice[id] || 'auto' });
+  const c = mk();
+  assert.equal(c.best(72).decision, null);
+  const t = c.tree(73, 4, 0, new Set(), true);
+  const vivid = t.children.find((x) => x.id === 72);
+  assert.equal(vivid.decision, 'craft');
+  assert.equal(vivid.total, null);
+  const list = Object.fromEntries(c.shoppingList(t).map((x) => [x.name, x]));
+  assert.deepEqual(Object.keys(list).sort(), ['Activity Token', 'Charcoal', 'Coin']);
+  assert.equal(list['Activity Token'].qty, 20);
+  assert.equal(list['Activity Token'].total, null);
+  assert.equal(list.Charcoal.qty, 40);
+  assert.equal(list.Coin.qty, 800000);
+  assert.equal(c.laborByVocation(t).reduce((a, x) => a + x.labor, 0), 200);
+  // choosing Buy for it keeps it as one line without a price
+  const kept = mk({ 72: 'buy' }).tree(73, 4, 0, new Set(), true).children.find((x) => x.id === 72);
+  assert.equal(kept.decision, null);
+  assert.equal(kept.children.length, 0);
+});
