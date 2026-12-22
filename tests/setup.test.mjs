@@ -80,3 +80,13 @@ test('land: harvesting vocations without Fishing, old type labels renamed', () =
   assert.equal(s.land[0].plantings[1].vocation, 'Logging');
   assert.equal(s.land[1].type, 'My big ranch'); // own labels are kept
 });
+
+test('goals are kept with the setup and survive a download', async () => {
+  const { sanitizeSetup } = await import('../site/assets/js/lib/setup.js');
+  const s = sanitizeSetup({ name: 'Main', goals: [{ id: 'g1', name: 'Gear', items: [{ id: 'i1', text: 'T6 shield', cost: 27000, link: 'regrade' }] }], goalGold: 16000 });
+  assert.equal(s.goals[0].items[0].cost, 27000);
+  assert.equal(s.goalGold, 16000);
+  const empty = sanitizeSetup({ name: 'x', goalGold: -1 });
+  assert.deepEqual(empty.goals, []);
+  assert.equal(empty.goalGold, null);
+});
