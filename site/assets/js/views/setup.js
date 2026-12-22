@@ -1,15 +1,17 @@
-import { h, mount, notice, field, select, debounce } from '../lib/dom.js';
+import { h, mount, notice, field, select, debounce, kpi, bar as progressBar } from '../lib/dom.js';
 import { loadMarket, loadRegrade, loadLand, priceResolver, regradeItemNames } from '../lib/data.js';
 import { money, fmt } from '../lib/format.js';
 import * as setup from '../lib/setup.js';
 import { landWeek, plantUnitCost, BUY_SOURCES } from '../lib/land.js';
 import { LAND_GROUPS, duration } from '../lib/landtypes.js';
+import { GOAL_LINKS, MAX_GROUPS, MAX_ITEMS, parseGoalList, goalSummary } from '../lib/goals.js';
 
 const TABS = [
   ['proficiencies', 'Proficiencies'],
   ['land', 'Land'],
   ['tools', 'Tools & bonuses'],
   ['vehicles', 'Vehicles'],
+  ['goals', 'Goals'],
 ];
 const DATALIST_ID = 'aacmt-item-names';
 const PLANTABLE_ID = 'aacmt-plantables';
@@ -416,15 +418,109 @@ export async function render(root, params) {
     refresh();
   }
 
+  // ------------------------------------------------------------- goals
+  function drawGoals() {
+    const s = setup.active();
+    const kpis = h('div', { class: 'kpis' });
+    const G = 10000; // copper per gold
+    const refresh = () => {
+      const cur = setup.active(), t = goalSummary(cur.goals), saved = cur.goalGold;
+      const left = saved == null ? null : Math.max(0, t.openCost - saved);
+      mount(kpis,
+        kpi('Open goals', String(t.open), `${t.done} done`, 'blue'),
+        kpi('Cost of open goals', t.openCost ? `${money(t.openCost * G)}${t.unpriced ? ' + ?' : ''}` : '—',
+          t.unpriced ? `${t.unpriced} without a cost estimate` : 'your own estimates', 'bad'),
+        kpi('Gold set aside', saved == null ? '—' : money(saved * G),
+          saved != null && t.openCost ? [progressBar(saved / t.openCost), `${fmt(Math.min(100, (saved / t.openCost) * 100), 0)}% of the open cost`] : 'fill it in below', 'good'),
+        kpi('Still to earn', left == null || !t.openCost ? '—' : money(left * G), left === 0 && t.openCost ? 'covered' : t.unpriced ? 'for the goals with a cost' : null, 'bad'));
+    };
+    // edit one goal / group of the active setup by id
+    const editGroup = (gid, fn) => setup.edit((d) => { const g = d.goals.find((x) => x.id === gid); if (g) fn(g, d); });
+    const editItem = (gid, iid, fn) => editGroup(gid, (g) => { const it = g.items.find((x) => x.id === iid); if (it) fn(it, g); });
+    const move = (list, i, dir) => { const j = i + dir; if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]]; };
+    const iconBtn = (label, title, onClick, kind = '') => h('button', { class: `btn small ${kind}`, title, 'aria-label': title, on: { click: onClick } }, label);
+    const linkOptions = [['', '—'], ...Object.entries(GOAL_LINKS).map(([k, [, label]]) => [k, label])];
+
+    const groupCard = (g, gi) => {
+      const rowsEls = g.items.map((x, i) => {
+        const done = h('input', { type: 'checkbox', checked: x.done, 'aria-label': `Done: ${x.text || 'goal'}` });
+        done.addEventListener('change', () => { editItem(g.id, x.id, (it) => { it.done = done.checked; }); drawGoals(); });
+        const label = x.text || 'goal';
+        const go = x.link ? h('a', { href: GOAL_LINKS[x.link][0], class: 'small' }, 'Open') : null;
+        return h('tr', { class: x.done ? 'goal-done' : '' },
+          h('td', null, done),
+          h('td', { class: 'l goal-cell' }, textIn(x.text, (v) => editItem(g.id, x.id, (it) => { it.text = v; }), { placeholder: 'What to do', 'aria-label': 'Goal', class: 'goal-text' })),
+          h('td', null, numIn(x.cost, (v) => { editItem(g.id, x.id, (it) => { it.cost = v; }); refresh(); }, { min: 0, step: 100, class: 'narrow', 'aria-label': `Cost estimate in gold: ${label}` })),
+          h('td', { class: 'l nowrap' }, select(linkOptions, x.link || '', (v) => { editItem(g.id, x.id, (it) => { it.link = v || null; }); drawGoals(); }, { 'aria-label': `Tool for: ${label}` }), go ? ' ' : null, go),
+          h('td', { class: 'nowrap' },
+            iconBtn('↑', 'Move up', () => { editGroup(g.id, (gg) => move(gg.items, i, -1)); drawGoals(); }),
+            iconBtn('↓', 'Move down', () => { editGroup(g.id, (gg) => move(gg.items, i, 1)); drawGoals(); }),
+            iconBtn('✕', 'Remove goal', () => { editGroup(g.id, (gg) => { gg.items.splice(i, 1); }); drawGoals(); }, 'bad')));
+      });
+      const doneCount = g.items.filter((x) => x.done).length;
+      return h('div', { class: 'card inner goal-group' },
+        h('div', { class: 'row spread' },
+          h('div', { class: 'row' },
+            textIn(g.name, (v) => editGroup(g.id, (gg) => { gg.name = v; }), { placeholder: 'Group name', 'aria-label': 'Group name', class: 'goal-group-name' }),
+            h('span', { class: 'muted small' }, `${doneCount} / ${g.items.length} done`)),
+          h('div', { class: 'row' },
+            iconBtn('↑', 'Move group up', () => { setup.edit((d) => move(d.goals, gi, -1)); drawGoals(); }),
+            iconBtn('↓', 'Move group down', () => { setup.edit((d) => move(d.goals, gi, 1)); drawGoals(); }),
+            iconBtn('Delete group', `Delete the group ${g.name || ''}`.trim(), () => {
+              if (!g.items.length || window.confirm(`Delete "${g.name || 'this group'}" and its ${g.items.length} goal(s)?`)) { setup.edit((d) => { d.goals.splice(gi, 1); }); drawGoals(); }
+            }, 'bad'))),
+        g.items.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'goals-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Done'), h('th', { class: 'l goal-cell' }, 'Goal'), h('th', null, 'Cost (g)'), h('th', { class: 'l' }, 'Tool'), h('th', null, ''))),
+          h('tbody', null, rowsEls))) : h('p', { class: 'muted small' }, 'No goals in this group yet.'),
+        h('div', { class: 'row', style: { marginTop: '8px' } },
+          g.items.length < MAX_ITEMS ? h('button', { class: 'btn small', on: { click: () => { editGroup(g.id, (gg) => { gg.items.push({ id: setup.newId(), text: '', done: false, cost: null, link: null }); }); drawGoals(); } } }, '+ Add goal') : null));
+    };
+
+    const paste = h('textarea', { placeholder: 'Work on gear\n* T5 Shield to T6\n* Finish costume\n\nLand\n* Buy a 24x24 in Karkasse', 'aria-label': 'Goals to add, one per line' });
+    paste.rows = 7;
+    const addPasted = () => {
+      const groups = parseGoalList(paste.value, setup.newId);
+      if (!groups.length) { mount(msg, notice('warn', 'Nothing to add: write a heading, then one goal per line starting with "-" or "*".')); return; }
+      const room = MAX_GROUPS - setup.active().goals.length;
+      setup.edit((d) => {
+        for (const g of groups) {
+          const same = d.goals.find((x) => x.name.toLowerCase() === g.name.toLowerCase());
+          if (same) same.items.push(...g.items.slice(0, MAX_ITEMS - same.items.length));
+          else if (d.goals.length < MAX_GROUPS) d.goals.push(g);
+        }
+      });
+      const n = groups.reduce((a, g) => a + g.items.length, 0);
+      mount(msg, notice(room > 0 ? 'good' : 'warn', room > 0 ? `Added ${n} goal${n === 1 ? '' : 's'}. Fill in cost estimates to see what is left to earn.` : `You can keep at most ${MAX_GROUPS} groups; new groups were left out.`));
+      drawGoals();
+    };
+
+    mount(body,
+      h('h2', null, 'Goals'),
+      h('p', { class: 'sub' }, 'Your own plan: gear to finish, land to buy, anything else. Tick goals off as you go, and give them a cost estimate in gold to see how much is still to earn. Saved with this setup (only in this browser, and in the setup download).'),
+      kpis,
+      h('div', { class: 'form', style: { marginTop: '12px' } },
+        field('Gold set aside for these goals', numIn(s.goalGold, (v) => { setup.edit((d) => { d.goalGold = v; }); refresh(); }, { min: 0, step: 1000, 'aria-label': 'Gold set aside for these goals' }))),
+      h('div', { class: 'stack', style: { marginTop: '12px' } },
+        s.goals.length ? s.goals.map(groupCard) : h('p', { class: 'empty' }, 'No goals yet. Paste your notes below, or add a group.')),
+      h('div', { class: 'row', style: { marginTop: '10px' } },
+        s.goals.length < MAX_GROUPS ? h('button', { class: 'btn primary', on: { click: () => { setup.edit((d) => { d.goals.push({ id: setup.newId(), name: `Group ${d.goals.length + 1}`, items: [] }); }); drawGoals(); } } }, '+ Add group') : null),
+      h('div', { class: 'card inner', style: { marginTop: '12px' } },
+        h('h3', null, 'Paste a list'),
+        h('p', { class: 'small muted' }, 'A line without a bullet starts a group; lines starting with "-", "*" or "1." are its goals. Groups with the same name are added to. The tool link is guessed from the words (costume, land, shield…) and can be changed.'),
+        paste,
+        h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn good', on: { click: addPasted } }, 'Add to goals'))));
+    refresh();
+  }
+
   function redraw() {
     drawBar();
-    ({ proficiencies: drawProficiencies, land: drawLand, tools: drawTools, vehicles: drawVehicles })[tab]();
+    ({ proficiencies: drawProficiencies, land: drawLand, tools: drawTools, vehicles: drawVehicles, goals: drawGoals })[tab]();
   }
 
   mount(root,
     h('div', { class: 'page-head' }, h('div', null,
       h('h1', null, 'My Setup'),
-      h('p', { class: 'sub' }, 'Your proficiencies, land, tools and vehicles. Every calculator uses them. Saved only in this browser; download a setup to back it up, move it to another device or share it with your guild.'))),
+      h('p', { class: 'sub' }, 'Your proficiencies, land, tools, vehicles and goals. Every calculator uses them. Saved only in this browser; download a setup to back it up, move it to another device or share it with your guild.'))),
     msg, bar, h('div', { style: { marginTop: '12px' } }, body), datalist);
   redraw();
 }

@@ -1,8 +1,9 @@
-// "My Setup": a player's proficiencies, land, tools, vehicles and labor value.
+// "My Setup": a player's proficiencies, land, tools, vehicles, labor value and goals.
 // Stored only in this browser (localStorage), with several named setups, and
 // downloadable / loadable as a JSON file. Every value is validated on load and import.
 
 import { LEGACY_LAND_TYPES } from './landtypes.js';
+import { sanitizeGoals } from './goals.js';
 
 const KEY = 'aacmt.setups.v1';
 const FILE_KIND = 'aac-market-tools/setup';
@@ -46,7 +47,7 @@ export const newId = () => `${Date.now().toString(36)}${(seq++).toString(36)}`;
 function emptySetup(name = 'My setup') {
   const proficiencies = {};
   for (const v of ALL_VOCATIONS) proficiencies[v] = { rank: 0, points: null };
-  return { name, proficiencies, land: [], tools: [], vehicles: [], laborSilver: 0, badgeGold: DEFAULT_BADGE_GOLD, notes: '' };
+  return { name, proficiencies, land: [], tools: [], vehicles: [], laborSilver: 0, badgeGold: DEFAULT_BADGE_GOLD, notes: '', goals: [], goalGold: null };
 }
 
 // ---------------------------------------------------------------- validation
@@ -115,6 +116,8 @@ export function sanitizeSetup(raw, fallbackName = 'My setup') {
   s.laborSilver = num(raw.laborSilver, 0, 1e6, 0);
   s.badgeGold = num(raw.badgeGold, 0, 1e5, DEFAULT_BADGE_GOLD);
   s.notes = text(raw.notes, 500);
+  s.goals = sanitizeGoals(raw.goals, newId);
+  s.goalGold = num(raw.goalGold, 0, 1e9, null); // gold set aside for the goals
   return s;
 }
 
